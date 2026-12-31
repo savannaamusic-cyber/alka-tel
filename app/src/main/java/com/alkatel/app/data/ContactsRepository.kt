@@ -56,7 +56,7 @@ class ContactsRepository(private val context: Context) {
                         rawContactId = rawId,
                         lookupKey = cursor.getString(lookupIdx),
                         displayName = cursor.getString(nameIdx)?.trim()
-                            ?.takeIf { it.isNotEmpty() } ?: "(No name)"
+                            ?.takeIf { it.isNotEmpty() } ?: "(بدون نام)"
                     )
                 }
                 if (number !in entry.phones) entry.phones.add(number)
@@ -134,7 +134,7 @@ class ContactsRepository(private val context: Context) {
                         DeletionResult(
                             contact,
                             success = false,
-                            error = "Contact no longer exists or could not be deleted."
+                            error = "مخاطب دیگر وجود ندارد یا حذف نشد."
                         )
                     }
                 } catch (e: Exception) {
@@ -147,6 +147,87 @@ class ContactsRepository(private val context: Context) {
             }
             DeletionReport(results)
         }
+
+    data class InsertReport(val successCount: Int, val failureCount: Int)
+
+    /**
+     * Inserts generated numbers as new device contacts named
+     * "<namePrefix> 1", "<namePrefix> 2", … using Contacts Provider batch
+     * operations (chunked). [onProgress] is called with (done, total) after
+     * each chunk. Callers must confirm with the user before invoking this.
+     */
+    suspend fun insertGeneratedContacts(
+        namePrefix: String,
+        numbers: List<String>,
+        onProgress: (done: Int, total: Int) -> Unit = { _, _ -> }
+    ): InsertReport = withContext(Dispatchers.IO) {
+        var success = 0
+        var failure = 0
+        val chunkSize = 100
+        numbers.chunked(chunkSize).forEachIndexed { chunkIndex, chunk ->
+            val operations = ArrayList<ContentProviderOperation>(chunk.size * 3)
+            chunk.forEachIndexed { indexInChunk, number ->
+                val globalIndex = chunkIndex * chunkSize + indexInChunk
+                val rawContactIndex = operations.size
+                operations.add(
+                    ContentProviderOperation
+                        .newInsert(ContactsContract.RawContacts.CONTENT_URI)
+                        .withValue(ContactsContract.RawContacts.ACCOUNT_TYPE, null)
+                        .withValue(ContactsContract.RawContacts.ACCOUNT_NAME, null)
+                        .build()
+                )
+                operations.add(
+                    ContentProviderOperation
+                        .newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(
+                            ContactsContract.Data.RAW_CONTACT_ID,
+                            rawContactIndex
+                        )
+                        .withValue(
+                            ContactsContract.Data.MIMETYPE,
+                            ContactsContract.CommonDataKinds.StructuredName.CONTENT_ITEM_TYPE
+                        )
+                        .withValue(
+                            ContactsContract.CommonDataKinds.StructuredName.DISPLAY_NAME,
+                            "$namePrefix ${globalIndex + 1}"
+                        )
+                        .build()
+                )
+                operations.add(
+                    ContentProviderOperation
+                        .newInsert(ContactsContract.Data.CONTENT_URI)
+                        .withValueBackReference(
+                            ContactsContract.Data.RAW_CONTACT_ID,
+                            rawContactIndex
+                        )
+                        .withValue(
+                            ContactsContract.Data.MIMETYPE,
+                            ContactsContract.CommonDataKinds.Phone.CONTENT_ITEM_TYPE
+                        )
+                        .withValue(
+                            ContactsContract.CommonDataKinds.Phone.NUMBER,
+                            number
+                        )
+                        .withValue(
+                            ContactsContract.CommonDataKinds.Phone.TYPE,
+                            ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE
+                        )
+                        .build()
+                )
+            }
+            try {
+                context.contentResolver.applyBatch(
+                    ContactsContract.AUTHORITY,
+                    operations
+                )
+                success += chunk.size
+            } catch (e: Exception) {
+                failure += chunk.size
+            }
+            onProgress(success + failure, numbers.size)
+        }
+        InsertReport(successCount = success, failureCount = failure)
+    }
 
     private class MutableContact(
         val contactId: Long,

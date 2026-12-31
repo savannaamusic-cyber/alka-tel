@@ -1,8 +1,16 @@
+import java.io.File
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+// Release signing is provided by CI through environment variables
+// (GitHub Actions secrets). Local/debug builds work without them.
+val keystoreFilePath = System.getenv("KEYSTORE_FILE")
+val keystoreFile = keystoreFilePath?.takeIf { it.isNotBlank() }?.let { File(it) }
+val hasReleaseKeystore = keystoreFile != null && keystoreFile.exists()
 
 android {
     namespace = "com.alkatel.app"
@@ -12,17 +20,34 @@ android {
         applicationId = "com.alkatel.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+
+    signingConfigs {
+        if (hasReleaseKeystore) {
+            create("release") {
+                storeFile = keystoreFile
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+                storeType = "PKCS12"
+            }
+        }
     }
 
     buildTypes {
         release {
+            // Kept off: R8 shrinking can break libphonenumber metadata.
             isMinifyEnabled = false
+            isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            if (hasReleaseKeystore) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
     compileOptions {
@@ -48,6 +73,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.4")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.4")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+
+    // Google libphonenumber: parsing, validation, region/example numbers.
+    implementation("com.googlecode.libphonenumber:libphonenumber:8.13.50")
 
     val composeBom = platform("androidx.compose:compose-bom:2024.09.00")
     implementation(composeBom)

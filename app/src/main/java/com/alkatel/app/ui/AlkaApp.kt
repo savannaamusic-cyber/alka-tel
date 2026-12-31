@@ -1,11 +1,15 @@
 package com.alkatel.app.ui
 
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,22 +20,26 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -40,46 +48,65 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.alkatel.app.R
 import com.alkatel.app.data.ContactExport
 import com.alkatel.app.data.ContactItem
+import com.alkatel.app.data.ContactsRepository
+import com.alkatel.app.data.NumberGenerator
 import com.alkatel.app.data.ThemeMode
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class Screen(val title: String) {
     Splash("ALKA TEL"),
     Dashboard("ALKA TEL"),
-    CountryFilter("Country Code Filter"),
-    KeywordFilter("Keyword Filter"),
-    Selection("Contact Selection"),
-    Backup("Backup & Export"),
-    Settings("Settings")
+    CountryFilter("فیلتر کد کشور"),
+    KeywordFilter("فیلتر کلمه کلیدی"),
+    Generator("تولید شماره"),
+    Selection("انتخاب مخاطب‌ها"),
+    Backup("پشتیبان‌گیری و خروجی"),
+    Settings("تنظیمات")
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -114,16 +141,21 @@ fun AlkaApp(
                 navigationIcon = {
                     if (screen != Screen.Dashboard) {
                         IconButton(onClick = { screen = Screen.Dashboard }) {
-                            Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
+                            Icon(
+                                Icons.Filled.ArrowBack,
+                                contentDescription = "بازگشت",
+                                // In RTL the back arrow points right.
+                                modifier = Modifier.graphicsLayer(scaleX = -1f)
+                            )
                         }
                     }
                 },
                 actions = {
                     IconButton(onClick = { viewModel.refresh() }) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Refresh contacts")
+                        Icon(Icons.Filled.Refresh, contentDescription = "به‌روزرسانی مخاطب‌ها")
                     }
                     IconButton(onClick = { screen = Screen.Settings }) {
-                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                        Icon(Icons.Filled.Settings, contentDescription = "تنظیمات")
                     }
                 },
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -158,6 +190,11 @@ fun AlkaApp(
                         screen = Screen.Selection
                     }
                 )
+                Screen.Generator -> GeneratorScreen(
+                    hasPermission = hasPermission,
+                    onRequestPermission = onRequestPermission,
+                    onContactsSaved = { viewModel.refresh() }
+                )
                 Screen.Selection -> SelectionScreen(
                     state = state,
                     viewModel = viewModel,
@@ -184,7 +221,7 @@ fun AlkaApp(
                             CircularProgressIndicator()
                             Spacer(Modifier.height(12.dp))
                             Text(
-                                if (state.isDeleting) "Deleting contacts…" else "Loading contacts…"
+                                if (state.isDeleting) "در حال حذف مخاطب‌ها…" else "در حال بارگذاری مخاطب‌ها…"
                             )
                         }
                     }
@@ -196,10 +233,10 @@ fun AlkaApp(
     state.errorMessage?.let { message ->
         AlertDialog(
             onDismissRequest = { viewModel.clearMessages() },
-            title = { Text("Something went wrong") },
+            title = { Text("مشکلی پیش آمد") },
             text = { Text(message) },
             confirmButton = {
-                TextButton(onClick = { viewModel.clearMessages() }) { Text("OK") }
+                TextButton(onClick = { viewModel.clearMessages() }) { Text("باشه") }
             }
         )
     }
@@ -221,16 +258,13 @@ private fun SplashScreen() {
     ) {
         AnimatedVisibility(visible = visible, enter = fadeIn()) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    modifier = Modifier
-                        .size(96.dp)
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("A", color = Color.White, fontSize = 52.sp, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.height(20.dp))
+                Image(
+                    painter = painterResource(R.drawable.alka_logo),
+                    contentDescription = "نشان ALKA",
+                    modifier = Modifier.height(280.dp),
+                    contentScale = ContentScale.Fit
+                )
+                Spacer(Modifier.height(16.dp))
                 Text(
                     "ALKA TEL",
                     color = Color.White,
@@ -240,7 +274,7 @@ private fun SplashScreen() {
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    "Your contacts. Your control.",
+                    "مخاطب‌های تو، کنترل تو",
                     color = Color.White.copy(alpha = 0.85f),
                     fontSize = 15.sp
                 )
@@ -270,31 +304,43 @@ private fun DashboardScreen(
                 containerColor = MaterialTheme.colorScheme.primaryContainer
             )
         ) {
-            Column(Modifier.padding(20.dp)) {
-                Text(
-                    "Contact Manager",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold
+            Row(
+                modifier = Modifier.padding(20.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Image(
+                    painter = painterResource(R.drawable.alka_logo),
+                    contentDescription = "نشان ALKA",
+                    modifier = Modifier.height(88.dp),
+                    contentScale = ContentScale.Fit
                 )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "Filter contacts by country code or keyword, back them up, " +
-                        "then delete only what you confirm. Everything stays on this device.",
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Spacer(Modifier.width(16.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "مدیریت مخاطب‌ها",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "مخاطب‌ها را با کد کشور یا کلمه کلیدی فیلتر کن، پشتیبان بگیر و " +
+                            "فقط همان‌هایی را حذف کن که تأیید می‌کنی. همه‌چیز روی همین گوشی می‌ماند.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
             }
         }
 
         if (!hasPermission) {
             AlkaCard {
-                Text("Contacts permission needed", fontWeight = FontWeight.Bold)
+                Text("دسترسی مخاطب لازم است", fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    "ALKA TEL reads your address book directly from this device " +
-                        "(Google, SIM and other synced accounts). Nothing is uploaded."
+                    "ALKA TEL دفترچه تلفن را مستقیم از همین گوشی می‌خواند " +
+                        "(گوگل، سیم‌کارت و حساب‌های همگام دیگر). هیچ چیزی آپلود نمی‌شود."
                 )
                 Spacer(Modifier.height(12.dp))
-                Button(onClick = onRequestPermission) { Text("Grant permission") }
+                Button(onClick = onRequestPermission) { Text("دادن دسترسی") }
             }
         }
 
@@ -305,17 +351,17 @@ private fun DashboardScreen(
             StatCard(
                 modifier = Modifier.weight(1f),
                 value = state.allContacts.size.toString(),
-                label = "Contacts loaded"
+                label = "مخاطب بارگذاری‌شده"
             )
             StatCard(
                 modifier = Modifier.weight(1f),
                 value = state.filteredContacts.size.toString(),
-                label = "Current matches"
+                label = "نتیجه فعلی"
             )
             StatCard(
                 modifier = Modifier.weight(1f),
                 value = state.selectedRawIds.size.toString(),
-                label = "Selected"
+                label = "انتخاب‌شده"
             )
         }
 
@@ -324,34 +370,40 @@ private fun DashboardScreen(
         }
 
         NavCard(
+            icon = Icons.Filled.Phone,
+            title = "تولید شماره",
+            subtitle = "از روی شماره نمونه یا کد کشور، شماره‌های هم‌پیش‌شماره بساز و در مخاطب‌ها ذخیره کن",
+            onClick = { onNavigate(Screen.Generator) }
+        )
+        NavCard(
             icon = Icons.Filled.Search,
-            title = "Country Code Filter",
-            subtitle = "Find contacts by prefixes like +7, +61, +44, +1",
+            title = "فیلتر کد کشور",
+            subtitle = "پیدا کردن مخاطب‌ها با پیش‌شماره‌هایی مثل ‎+7 و ‎+98 و ‎+44",
             onClick = { onNavigate(Screen.CountryFilter) }
         )
         NavCard(
             icon = Icons.Filled.Person,
-            title = "Keyword Filter",
-            subtitle = "Find contacts whose names contain unknown, spam, test…",
+            title = "فیلتر کلمه کلیدی",
+            subtitle = "پیدا کردن مخاطب‌هایی که نامشان unknown یا spam یا test دارد",
             onClick = { onNavigate(Screen.KeywordFilter) }
         )
         NavCard(
             icon = Icons.Filled.CheckCircle,
-            title = "Review Matches",
-            subtitle = "Preview, select and delete with confirmation",
+            title = "بررسی نتایج",
+            subtitle = "پیش‌نمایش، انتخاب و حذف با تأیید",
             onClick = { onNavigate(Screen.Selection) }
         )
         NavCard(
             icon = Icons.Filled.Refresh,
-            title = "Backup & Export",
-            subtitle = "Save contacts as CSV or VCF before deleting",
+            title = "پشتیبان‌گیری و خروجی",
+            subtitle = "ذخیره مخاطب‌ها به صورت CSV یا VCF پیش از حذف",
             onClick = { onNavigate(Screen.Backup) }
         )
 
         OutlinedButton(onClick = onRefresh, modifier = Modifier.fillMaxWidth()) {
             Icon(Icons.Filled.Refresh, contentDescription = null)
             Spacer(Modifier.size(8.dp))
-            Text("Refresh contacts from device")
+            Text("به‌روزرسانی مخاطب‌ها از گوشی")
         }
     }
 }
@@ -360,7 +412,7 @@ private fun DashboardScreen(
 @Composable
 private fun CountryFilterScreen(onApply: (String) -> Unit) {
     var input by remember { mutableStateOf("") }
-    val examples = listOf("+7", "+61", "+44", "+1", "+98", "+49")
+    val examples = listOf(98, 7, 61, 44, 1, 49)
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -369,37 +421,31 @@ private fun CountryFilterScreen(onApply: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            "Enter one or more country codes, separated by commas. " +
-                "Numbers saved as 0044… are matched as +44… automatically.",
+            "یک یا چند کد کشور را با ویرگول جدا کن و وارد کن. " +
+                "شماره‌هایی که با 0044 ذخیره شده‌اند خودکار مثل ‎+44 حساب می‌شوند.",
             style = MaterialTheme.typography.bodyMedium
         )
         OutlinedTextField(
             value = input,
             onValueChange = { input = it },
-            label = { Text("Country codes") },
-            placeholder = { Text("+7, +61, +44, +1") },
+            label = { Text("کدهای کشور") },
+            placeholder = { Text("+98, +7, +44, +1") },
             modifier = Modifier.fillMaxWidth(),
-            singleLine = false
+            singleLine = false,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            examples.take(3).forEach { code ->
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            examples.forEach { code ->
+                val label = "${NumberGenerator.flagForCallingCode(code)} +$code"
                 FilterChip(
-                    selected = input.contains(code),
+                    selected = input.contains("+$code"),
                     onClick = {
-                        input = if (input.isBlank()) code else "$input, $code"
+                        input = if (input.isBlank()) "+$code" else "$input, +$code"
                     },
-                    label = { Text(code) }
-                )
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            examples.drop(3).forEach { code ->
-                FilterChip(
-                    selected = input.contains(code),
-                    onClick = {
-                        input = if (input.isBlank()) code else "$input, $code"
-                    },
-                    label = { Text(code) }
+                    label = { Text(label) }
                 )
             }
         }
@@ -410,7 +456,7 @@ private fun CountryFilterScreen(onApply: (String) -> Unit) {
         ) {
             Icon(Icons.Filled.Search, contentDescription = null)
             Spacer(Modifier.size(8.dp))
-            Text("Find matching contacts")
+            Text("پیدا کردن مخاطب‌های منطبق")
         }
     }
 }
@@ -428,19 +474,22 @@ private fun KeywordFilterScreen(onApply: (String) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            "Enter one or more keywords, separated by commas. Matching is " +
-                "case-insensitive and finds both exact names and partial matches.",
+            "یک یا چند کلمه کلیدی را با ویرگول جدا کن و وارد کن. جستجو به بزرگی و " +
+                "کوچکی حروف حساس نیست و هم نام دقیق و هم بخشی از نام را پیدا می‌کند.",
             style = MaterialTheme.typography.bodyMedium
         )
         OutlinedTextField(
             value = input,
             onValueChange = { input = it },
-            label = { Text("Keywords") },
+            label = { Text("کلمه‌های کلیدی") },
             placeholder = { Text("unknown, spam, test") },
             modifier = Modifier.fillMaxWidth(),
             singleLine = false
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             examples.forEach { keyword ->
                 FilterChip(
                     selected = input.contains(keyword, ignoreCase = true),
@@ -458,8 +507,434 @@ private fun KeywordFilterScreen(onApply: (String) -> Unit) {
         ) {
             Icon(Icons.Filled.Search, contentDescription = null)
             Spacer(Modifier.size(8.dp))
-            Text("Find matching contacts")
+            Text("پیدا کردن مخاطب‌های منطبق")
         }
+    }
+}
+
+/** Phone numbers always render left-to-right inside the RTL UI. */
+@Composable
+private fun LtrText(
+    text: String,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight? = null,
+    color: Color = Color.Unspecified
+) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Text(text, modifier = modifier, fontWeight = fontWeight, color = color)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun GeneratorScreen(
+    hasPermission: Boolean,
+    onRequestPermission: () -> Unit,
+    onContactsSaved: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val export = rememberExporter()
+    val repository = remember(context) { ContactsRepository(context.applicationContext) }
+
+    var sampleInput by remember { mutableStateOf("") }
+    val info = remember(sampleInput) { NumberGenerator.analyze(sampleInput) }
+    var keepDigits by remember(info) {
+        mutableStateOf(info?.defaultKeepDigits ?: 0)
+    }
+    var countInput by remember { mutableStateOf("100") }
+    var namePrefix by remember { mutableStateOf("ALKA") }
+    var generated by remember { mutableStateOf<List<String>>(emptyList()) }
+    var generatedFlag by remember { mutableStateOf("🌐") }
+    var isGenerating by remember { mutableStateOf(false) }
+    var isSaving by remember { mutableStateOf(false) }
+    var saveProgress by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+    var showSaveConfirm by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
+
+    val requestedCount = countInput.filter { it.isDigit() }.toIntOrNull()
+        ?.coerceIn(1, 5000) ?: 0
+
+    fun generate() {
+        val current = info ?: return
+        if (requestedCount <= 0 || isGenerating) return
+        isGenerating = true
+        statusMessage = null
+        scope.launch {
+            val result = withContext(Dispatchers.Default) {
+                NumberGenerator.generate(current, keepDigits, requestedCount)
+            }
+            generated = result
+            generatedFlag = current.flagEmoji
+            isGenerating = false
+            statusMessage = if (result.isEmpty()) {
+                "شماره معتبری با این پیش‌شماره ساخته نشد؛ رقم‌های ثابت را کمتر کن."
+            } else {
+                "${result.size} شماره ساخته شد."
+            }
+        }
+    }
+
+    fun saveToContacts() {
+        if (generated.isEmpty() || isSaving) return
+        isSaving = true
+        saveProgress = 0 to generated.size
+        statusMessage = null
+        val prefix = namePrefix.trim().ifBlank { "ALKA" }
+        val numbers = generated
+        scope.launch {
+            try {
+                val report = repository.insertGeneratedContacts(prefix, numbers) { done, total ->
+                    saveProgress = done to total
+                }
+                statusMessage = buildString {
+                    append("${report.successCount} مخاطب با نام «$prefix» ذخیره شد.")
+                    if (report.failureCount > 0) {
+                        append(" ذخیره ${report.failureCount} مخاطب ناموفق بود.")
+                    }
+                }
+                onContactsSaved()
+            } catch (e: SecurityException) {
+                statusMessage = "برای ذخیره در مخاطب‌ها، دسترسی مخاطب لازم است."
+            } catch (e: Exception) {
+                statusMessage = "ذخیره ناموفق بود: ${e.message ?: "خطای نامشخص"}"
+            } finally {
+                isSaving = false
+                saveProgress = null
+            }
+        }
+    }
+
+    fun onlinePrefixSearch() {
+        val current = info
+        val query = if (current != null) {
+            val fixed = current.nationalDigits.take(keepDigits)
+            "+${current.callingCode} $fixed operator prefix"
+        } else {
+            sampleInput.trim()
+        }
+        if (query.isBlank()) return
+        try {
+            val intent = Intent(
+                Intent.ACTION_VIEW,
+                Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
+            )
+            context.startActivity(intent)
+        } catch (e: Exception) {
+            statusMessage = "مرورگری برای باز کردن جستجو پیدا نشد."
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            Text(
+                "یک شماره نمونه بده (مثل ‎+79123456789) یا فقط کد کشور را وارد کن (مثل ‎+7). " +
+                    "برنامه کد کشور و پیش‌شماره اپراتور را ثابت نگه می‌دارد و بقیه رقم‌ها را " +
+                    "به‌صورت تصادفی و معتبر تولید می‌کند. تولید شماره کاملاً آفلاین و روی گوشی انجام می‌شود.",
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+
+        item {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(98, 7, 1, 44, 49, 971, 90).forEach { code ->
+                    FilterChip(
+                        selected = sampleInput.trim() == "+$code",
+                        onClick = { sampleInput = "+$code" },
+                        label = {
+                            Text(
+                                "${NumberGenerator.flagForCallingCode(code)} +$code " +
+                                    NumberGenerator.countryNameForCallingCode(code)
+                            )
+                        }
+                    )
+                }
+            }
+        }
+
+        item {
+            OutlinedTextField(
+                value = sampleInput,
+                onValueChange = { sampleInput = it },
+                label = { Text("شماره نمونه یا کد کشور") },
+                placeholder = { Text("+79123456789 یا +7") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+            )
+        }
+
+        if (sampleInput.isNotBlank() && info == null) {
+            item {
+                Text(
+                    "این ورودی شناخته نشد. شماره را با کد کشور وارد کن؛ مثلاً ‎+989123456789 یا فقط ‎+98.",
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+
+        if (info != null) {
+            item {
+                AlkaCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(info.flagEmoji, fontSize = 30.sp)
+                        Spacer(Modifier.width(10.dp))
+                        Column {
+                            Text(
+                                "${info.countryNameFa} ‎(+${info.callingCode})",
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                "نوع شماره: ${info.typeLabelFa} • " +
+                                    if (info.isValid) "شماره معتبر است" else "شماره نمونه معتبر نیست",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    LtrText(info.e164, fontWeight = FontWeight.SemiBold)
+                    if (info.fromCountryCodeOnly) {
+                        Text(
+                            "فقط کد کشور داده شد؛ از شماره نمونه همین کشور برای طول و پیش‌شماره استفاده می‌شود.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                }
+            }
+
+            item {
+                AlkaCard {
+                    Text(
+                        "رقم‌های ثابت بعد از کد کشور: $keepDigits رقم",
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    val fixed = info.nationalDigits.take(keepDigits)
+                    val randomCount = info.nationalDigits.length - keepDigits
+                    LtrText(
+                        "+${info.callingCode} $fixed" + "•".repeat(randomCount),
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "پیش‌شماره ثابت می‌ماند و $randomCount رقم آخر تصادفی ساخته می‌شود.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    if (info.maxKeepDigits > 0) {
+                        Slider(
+                            value = keepDigits.toFloat(),
+                            onValueChange = { keepDigits = it.toInt() },
+                            valueRange = 0f..info.maxKeepDigits.toFloat(),
+                            steps = (info.maxKeepDigits - 1).coerceAtLeast(0)
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = countInput,
+                    onValueChange = { countInput = it.filter { ch -> ch.isDigit() }.take(4) },
+                    label = { Text("تعداد شماره (تا 5000)") },
+                    modifier = Modifier.weight(1f),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+                Button(
+                    onClick = { generate() },
+                    enabled = info != null && requestedCount > 0 && !isGenerating
+                ) {
+                    if (isGenerating) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                        Spacer(Modifier.size(8.dp))
+                        Text("در حال تولید…")
+                    } else {
+                        Text("تولید شماره")
+                    }
+                }
+            }
+        }
+
+        item {
+            Column {
+                OutlinedButton(
+                    onClick = { onlinePrefixSearch() },
+                    enabled = sampleInput.isNotBlank(),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(Icons.Filled.Search, contentDescription = null)
+                    Spacer(Modifier.size(8.dp))
+                    Text("جستجوی اینترنتی پیش‌شماره")
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    "فقط با زدن این دکمه، جستجو در مرورگر گوشی باز می‌شود؛ شماره‌ها خودکار جایی فرستاده نمی‌شوند.",
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+        }
+
+        statusMessage?.let { message ->
+            item { Text(message, style = MaterialTheme.typography.bodyMedium) }
+        }
+
+        if (generated.isNotEmpty()) {
+            item {
+                AlkaCard {
+                    Text(
+                        "$generatedFlag ${generated.size} شماره تولیدشده",
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = namePrefix,
+                        onValueChange = { namePrefix = it },
+                        label = { Text("پیشوند نام مخاطب‌ها") },
+                        placeholder = { Text("ALKA") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "مخاطب‌ها با نام‌هایی مثل «${namePrefix.trim().ifBlank { "ALKA" }} 1» ذخیره می‌شوند.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    if (!hasPermission) {
+                        Button(
+                            onClick = onRequestPermission,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("دادن دسترسی مخاطب برای ذخیره") }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Button(
+                        onClick = { showSaveConfirm = true },
+                        enabled = hasPermission && !isSaving,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Filled.Person, contentDescription = null)
+                        Spacer(Modifier.size(8.dp))
+                        Text("ذخیره در مخاطب‌ها (${generated.size} شماره)")
+                    }
+                    if (isSaving) {
+                        Spacer(Modifier.height(12.dp))
+                        val progress = saveProgress
+                        if (progress != null && progress.second > 0) {
+                            LinearProgressIndicator(
+                                progress = { progress.first.toFloat() / progress.second },
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Text("در حال ذخیره… ${progress.first} از ${progress.second}")
+                        } else {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Spacer(Modifier.height(6.dp))
+                            Text("در حال ذخیره…")
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            clipboard.setText(AnnotatedString(generated.joinToString("\n")))
+                            statusMessage = "همه شماره‌ها کپی شد."
+                        }) { Text("کپی همه") }
+                        OutlinedButton(onClick = {
+                            export.exportCsv(
+                                "alka-tel-generated-numbers.csv",
+                                ContactExport.generatedToCsv(
+                                    namePrefix.trim().ifBlank { "ALKA" },
+                                    generated
+                                )
+                            )
+                        }) { Text("خروجی CSV") }
+                        OutlinedButton(onClick = {
+                            export.exportVcf(
+                                "alka-tel-generated-numbers.vcf",
+                                ContactExport.generatedToVcf(
+                                    namePrefix.trim().ifBlank { "ALKA" },
+                                    generated
+                                )
+                            )
+                        }) { Text("خروجی VCF") }
+                    }
+                }
+            }
+
+            itemsIndexed(generated) { index, number ->
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(generatedFlag)
+                        Spacer(Modifier.width(10.dp))
+                        LtrText(number, modifier = Modifier.weight(1f))
+                        Text(
+                            "${index + 1}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+
+        item {
+            Text(
+                "شماره‌های تولیدشده نمونه‌های تصادفی برای تست هستند و ممکن است متعلق به افراد واقعی باشند؛ مسئولانه استفاده کن.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+
+    if (showSaveConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSaveConfirm = false },
+            title = { Text("ذخیره در مخاطب‌ها؟") },
+            text = {
+                Text(
+                    "${generated.size} شماره با نام‌هایی مثل " +
+                        "«${namePrefix.trim().ifBlank { "ALKA" }} 1» تا " +
+                        "«${namePrefix.trim().ifBlank { "ALKA" }} ${generated.size}» " +
+                        "به مخاطب‌های گوشی اضافه می‌شود."
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSaveConfirm = false
+                    saveToContacts()
+                }) { Text("ذخیره کن") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaveConfirm = false }) { Text("انصراف") }
+            }
+        )
     }
 }
 
@@ -482,19 +957,18 @@ private fun SelectionScreen(
             Text(state.filterDescription, fontWeight = FontWeight.SemiBold)
         }
         Text(
-            "${state.filteredContacts.size} matching contacts • " +
-                "${state.selectedRawIds.size} selected",
+            "${state.filteredContacts.size} مخاطب منطبق • ${state.selectedRawIds.size} انتخاب‌شده",
             style = MaterialTheme.typography.bodyMedium
         )
 
         state.lastDeletionReport?.let { report ->
             AlkaCard {
-                Text("Deletion results", fontWeight = FontWeight.Bold)
+                Text("نتیجه حذف", fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(4.dp))
-                Text("Deleted: ${report.successCount} • Failed: ${report.failureCount}")
+                Text("حذف‌شده: ${report.successCount} • ناموفق: ${report.failureCount}")
                 report.results.filter { !it.success }.take(5).forEach { result ->
                     Text(
-                        "• ${result.contact.displayName}: ${result.error ?: "failed"}",
+                        "• ${result.contact.displayName}: ${result.error ?: "ناموفق"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.error
                     )
@@ -502,15 +976,18 @@ private fun SelectionScreen(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             OutlinedButton(
                 onClick = { viewModel.selectAllFiltered() },
                 enabled = state.filteredContacts.isNotEmpty()
-            ) { Text("Select all") }
+            ) { Text("انتخاب همه") }
             OutlinedButton(
                 onClick = { viewModel.clearSelection() },
                 enabled = state.selectedRawIds.isNotEmpty()
-            ) { Text("Clear") }
+            ) { Text("پاک کردن انتخاب") }
             OutlinedButton(
                 onClick = {
                     export.exportCsv(
@@ -519,14 +996,14 @@ private fun SelectionScreen(
                     )
                 },
                 enabled = state.selectedRawIds.isNotEmpty()
-            ) { Text("Backup selected") }
+            ) { Text("پشتیبان از انتخاب‌شده‌ها") }
         }
 
         if (state.filteredContacts.isEmpty()) {
             AlkaCard {
                 Text(
-                    "No matches yet. Run a country-code or keyword filter first, " +
-                        "or refresh contacts from the dashboard.",
+                    "هنوز نتیجه‌ای نیست. اول فیلتر کد کشور یا کلمه کلیدی را اجرا کن، " +
+                        "یا از صفحه اصلی مخاطب‌ها را به‌روزرسانی کن.",
                     textAlign = TextAlign.Center
                 )
             }
@@ -535,7 +1012,10 @@ private fun SelectionScreen(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(state.filteredContacts, key = { it.rawContactId }) { contact ->
+                itemsIndexed(
+                    state.filteredContacts,
+                    key = { _, contact -> contact.rawContactId }
+                ) { _, contact ->
                     ContactRow(
                         contact = contact,
                         selected = contact.rawContactId in state.selectedRawIds,
@@ -546,37 +1026,38 @@ private fun SelectionScreen(
         }
 
         OutlinedButton(onClick = onOpenBackup, modifier = Modifier.fillMaxWidth()) {
-            Text("Backup / export before deleting")
+            Text("پشتیبان‌گیری / خروجی پیش از حذف")
         }
         Button(
             onClick = { showConfirm = true },
             enabled = state.selectedRawIds.isNotEmpty() && !state.isDeleting,
             modifier = Modifier.fillMaxWidth(),
-            colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+            colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.error,
                 contentColor = MaterialTheme.colorScheme.onError
             )
         ) {
             Icon(Icons.Filled.Delete, contentDescription = null)
             Spacer(Modifier.size(8.dp))
-            Text("Delete ${state.selectedRawIds.size} selected contacts")
+            Text("حذف ${state.selectedRawIds.size} مخاطب انتخاب‌شده")
         }
     }
 
     if (showConfirm) {
         AlertDialog(
             onDismissRequest = { showConfirm = false },
-            title = { Text("Delete selected contacts?") },
+            title = { Text("مخاطب‌های انتخاب‌شده حذف شوند؟") },
             text = {
                 Text(
-                    "This permanently deletes ${state.selectedRawIds.size} contacts " +
-                        "from this device's address book (including synced accounts). " +
-                        "Make a backup first if you might need them again.\n\n" +
+                    "${state.selectedRawIds.size} مخاطب برای همیشه از دفترچه تلفن این گوشی " +
+                        "(از جمله حساب‌های همگام) حذف می‌شود. اگر ممکن است بعداً لازمشان داشته باشی، " +
+                        "اول پشتیبان بگیر.\n\n" +
                         state.selectedContacts.take(8).joinToString("\n") {
-                            "• ${it.displayName} — ${it.primaryPhone}"
+                            "• ${NumberGenerator.flagForPhoneNumber(it.primaryPhone)} " +
+                                "${it.displayName} — \u200E${it.primaryPhone}"
                         } +
                         if (state.selectedRawIds.size > 8) {
-                            "\n• …and ${state.selectedRawIds.size - 8} more"
+                            "\n• …و ${state.selectedRawIds.size - 8} مخاطب دیگر"
                         } else {
                             ""
                         }
@@ -589,11 +1070,11 @@ private fun SelectionScreen(
                         viewModel.deleteSelected()
                     }
                 ) {
-                    Text("Delete", color = MaterialTheme.colorScheme.error)
+                    Text("حذف کن", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showConfirm = false }) { Text("Cancel") }
+                TextButton(onClick = { showConfirm = false }) { Text("انصراف") }
             }
         )
     }
@@ -610,84 +1091,75 @@ private fun BackupScreen(state: ContactsUiState) {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Text(
-            "Export a backup before deleting. You choose where the file is saved; " +
-                "ALKA TEL never uploads your contacts.",
+            "پیش از حذف، پشتیبان بگیر. محل ذخیره فایل را خودت انتخاب می‌کنی؛ " +
+                "ALKA TEL هیچ‌وقت مخاطب‌هایت را آپلود نمی‌کند.",
             style = MaterialTheme.typography.bodyMedium
         )
 
-        AlkaCard {
-            Text("All loaded contacts (${state.allContacts.size})", fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        export.exportCsv(
-                            "alka-tel-contacts-backup.csv",
-                            ContactExport.toCsv(state.allContacts)
-                        )
-                    },
-                    enabled = state.allContacts.isNotEmpty()
-                ) { Text("Export CSV") }
-                OutlinedButton(
-                    onClick = {
-                        export.exportVcf(
-                            "alka-tel-contacts-backup.vcf",
-                            ContactExport.toVcf(state.allContacts)
-                        )
-                    },
-                    enabled = state.allContacts.isNotEmpty()
-                ) { Text("Export VCF") }
+        BackupCard(
+            title = "همه مخاطب‌های بارگذاری‌شده (${state.allContacts.size})",
+            enabled = state.allContacts.isNotEmpty(),
+            onCsv = {
+                export.exportCsv(
+                    "alka-tel-contacts-backup.csv",
+                    ContactExport.toCsv(state.allContacts)
+                )
+            },
+            onVcf = {
+                export.exportVcf(
+                    "alka-tel-contacts-backup.vcf",
+                    ContactExport.toVcf(state.allContacts)
+                )
             }
-        }
+        )
+        BackupCard(
+            title = "مخاطب‌های انتخاب‌شده (${state.selectedRawIds.size})",
+            enabled = state.selectedRawIds.isNotEmpty(),
+            onCsv = {
+                export.exportCsv(
+                    "alka-tel-selected-backup.csv",
+                    ContactExport.toCsv(state.selectedContacts)
+                )
+            },
+            onVcf = {
+                export.exportVcf(
+                    "alka-tel-selected-backup.vcf",
+                    ContactExport.toVcf(state.selectedContacts)
+                )
+            }
+        )
+        BackupCard(
+            title = "نتایج فعلی (${state.filteredContacts.size})",
+            enabled = state.filteredContacts.isNotEmpty(),
+            onCsv = {
+                export.exportCsv(
+                    "alka-tel-matches-backup.csv",
+                    ContactExport.toCsv(state.filteredContacts)
+                )
+            },
+            onVcf = {
+                export.exportVcf(
+                    "alka-tel-matches-backup.vcf",
+                    ContactExport.toVcf(state.filteredContacts)
+                )
+            }
+        )
+    }
+}
 
-        AlkaCard {
-            Text("Selected contacts (${state.selectedRawIds.size})", fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        export.exportCsv(
-                            "alka-tel-selected-backup.csv",
-                            ContactExport.toCsv(state.selectedContacts)
-                        )
-                    },
-                    enabled = state.selectedRawIds.isNotEmpty()
-                ) { Text("Export CSV") }
-                OutlinedButton(
-                    onClick = {
-                        export.exportVcf(
-                            "alka-tel-selected-backup.vcf",
-                            ContactExport.toVcf(state.selectedContacts)
-                        )
-                    },
-                    enabled = state.selectedRawIds.isNotEmpty()
-                ) { Text("Export VCF") }
-            }
-        }
-
-        AlkaCard {
-            Text("Current matches (${state.filteredContacts.size})", fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = {
-                        export.exportCsv(
-                            "alka-tel-matches-backup.csv",
-                            ContactExport.toCsv(state.filteredContacts)
-                        )
-                    },
-                    enabled = state.filteredContacts.isNotEmpty()
-                ) { Text("Export CSV") }
-                OutlinedButton(
-                    onClick = {
-                        export.exportVcf(
-                            "alka-tel-matches-backup.vcf",
-                            ContactExport.toVcf(state.filteredContacts)
-                        )
-                    },
-                    enabled = state.filteredContacts.isNotEmpty()
-                ) { Text("Export VCF") }
-            }
+@Composable
+private fun BackupCard(
+    title: String,
+    enabled: Boolean,
+    onCsv: () -> Unit,
+    onVcf: () -> Unit
+) {
+    AlkaCard {
+        Text(title, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onCsv, enabled = enabled) { Text("خروجی CSV") }
+            OutlinedButton(onClick = onVcf, enabled = enabled) { Text("خروجی VCF") }
         }
     }
 }
@@ -705,7 +1177,7 @@ private fun SettingsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         AlkaCard {
-            Text("Appearance", fontWeight = FontWeight.Bold)
+            Text("ظاهر برنامه", fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             ThemeMode.entries.forEach { mode ->
                 Row(
@@ -722,9 +1194,9 @@ private fun SettingsScreen(
                     Spacer(Modifier.size(8.dp))
                     Text(
                         when (mode) {
-                            ThemeMode.SYSTEM -> "System default"
-                            ThemeMode.LIGHT -> "Light"
-                            ThemeMode.DARK -> "Dark"
+                            ThemeMode.SYSTEM -> "پیش‌فرض سیستم"
+                            ThemeMode.LIGHT -> "روشن"
+                            ThemeMode.DARK -> "تیره"
                         }
                     )
                 }
@@ -732,26 +1204,41 @@ private fun SettingsScreen(
         }
 
         AlkaCard {
-            Text("Privacy", fontWeight = FontWeight.Bold)
+            Text("حریم خصوصی", fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(6.dp))
             Text(
-                "All contact processing happens locally on this device. " +
-                    "ALKA TEL requests only READ_CONTACTS and WRITE_CONTACTS, " +
-                    "never uploads contacts to external servers, and never deletes " +
-                    "anything without your explicit confirmation."
+                "همه پردازش مخاطب‌ها و تولید شماره روی همین گوشی و آفلاین انجام می‌شود. " +
+                    "برنامه دسترسی خواندن و نوشتن مخاطب می‌گیرد و دسترسی اینترنت فقط برای " +
+                    "دکمه اختیاری «جستجوی اینترنتی پیش‌شماره» است که جستجو را در مرورگر باز می‌کند. " +
+                    "مخاطب‌ها و شماره‌های تولیدشده هیچ‌وقت خودکار جایی فرستاده نمی‌شوند و " +
+                    "هیچ مخاطبی بدون تأیید صریح تو حذف نمی‌شود."
             )
         }
 
         AlkaCard {
-            Text("About", fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(6.dp))
-            Text("ALKA TEL 1.0.0 — Android Contact Manager")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource(R.drawable.alka_logo),
+                    contentDescription = "نشان ALKA",
+                    modifier = Modifier.height(64.dp),
+                    contentScale = ContentScale.Fit
+                )
+                Spacer(Modifier.width(14.dp))
+                Column {
+                    Text("درباره برنامه", fontWeight = FontWeight.Bold)
+                    Spacer(Modifier.height(6.dp))
+                    Text("ALKA TEL نسخه 1.1 — مدیریت مخاطب‌های اندروید")
+                }
+            }
         }
     }
 }
 
 @Composable
 private fun ContactRow(contact: ContactItem, selected: Boolean, onToggle: () -> Unit) {
+    val flag = remember(contact.primaryPhone) {
+        NumberGenerator.flagForPhoneNumber(contact.primaryPhone)
+    }
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -779,10 +1266,11 @@ private fun ContactRow(contact: ContactItem, selected: Boolean, onToggle: () -> 
             Spacer(Modifier.size(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(contact.displayName, fontWeight = FontWeight.SemiBold)
-                Text(
-                    contact.phones.joinToString(" • "),
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(flag)
+                    Spacer(Modifier.width(6.dp))
+                    LtrText(contact.phones.joinToString(" • "))
+                }
                 Text(
                     contact.accountLabel,
                     style = MaterialTheme.typography.bodySmall,
@@ -859,7 +1347,7 @@ private fun NavCard(
                 )
             }
             Spacer(Modifier.size(14.dp))
-            Column {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(title, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(2.dp))
                 Text(subtitle, style = MaterialTheme.typography.bodyMedium)
@@ -879,7 +1367,7 @@ private fun rememberExporter(): Exporter {
     val context = LocalContext.current
     var pendingContent by remember { mutableStateOf<String?>(null) }
 
-    fun writeTo(uri: android.net.Uri?) {
+    fun writeTo(uri: Uri?) {
         val content = pendingContent
         pendingContent = null
         if (uri == null || content == null) return

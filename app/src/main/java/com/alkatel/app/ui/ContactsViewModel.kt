@@ -7,6 +7,7 @@ import com.alkatel.app.data.ContactFilters
 import com.alkatel.app.data.ContactItem
 import com.alkatel.app.data.ContactsRepository
 import com.alkatel.app.data.DeletionReport
+import com.alkatel.app.data.NumberGenerator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,21 +51,21 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
                             .filter { it.rawContactId in stillPresent },
                         selectedRawIds = current.selectedRawIds
                             .filter { it in stillPresent }.toSet(),
-                        statusMessage = "Loaded ${contacts.size} contacts from this device."
+                        statusMessage = "${contacts.size} مخاطب از این گوشی بارگذاری شد."
                     )
                 }
             } catch (e: SecurityException) {
                 _state.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = "Contacts permission is required to read your address book."
+                        errorMessage = "برای خواندن مخاطب‌ها، دسترسی مخاطب لازم است."
                     )
                 }
             } catch (e: Exception) {
                 _state.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = "Could not load contacts: ${e.message ?: "unknown error"}"
+                        errorMessage = "بارگذاری مخاطب‌ها ممکن نشد: ${e.message ?: "خطای نامشخص"}"
                     )
                 }
             }
@@ -75,7 +76,7 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
         val codes = ContactFilters.parseCountryCodes(input)
         if (codes.isEmpty()) {
             _state.update {
-                it.copy(errorMessage = "Enter at least one country code, e.g. +44, +1, +61.")
+                it.copy(errorMessage = "دست‌کم یک کد کشور وارد کن؛ مثلاً +44 یا +98.")
             }
             return
         }
@@ -85,11 +86,14 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
         _state.update {
             it.copy(
                 filteredContacts = matches,
-                filterDescription = "Country code: ${codes.joinToString(", ")}",
+                filterDescription = "کد کشور: " + codes.joinToString("، ") { code ->
+                        val digits = code.filter { it.isDigit() }.toIntOrNull()
+                        if (digits != null) "${NumberGenerator.flagForCallingCode(digits)} $code" else code
+                    },
                 selectedRawIds = emptySet(),
                 errorMessage = null,
                 lastDeletionReport = null,
-                statusMessage = "Found ${matches.size} matching contacts."
+                statusMessage = "${matches.size} مخاطب منطبق پیدا شد."
             )
         }
     }
@@ -98,7 +102,7 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
         val keywords = ContactFilters.parseKeywords(input)
         if (keywords.isEmpty()) {
             _state.update {
-                it.copy(errorMessage = "Enter at least one keyword, e.g. unknown, spam, test.")
+                it.copy(errorMessage = "دست‌کم یک کلمه کلیدی وارد کن؛ مثلاً unknown یا spam.")
             }
             return
         }
@@ -108,11 +112,11 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
         _state.update {
             it.copy(
                 filteredContacts = matches,
-                filterDescription = "Keyword: ${keywords.joinToString(", ")}",
+                filterDescription = "کلمه کلیدی: ${keywords.joinToString("، ")}",
                 selectedRawIds = emptySet(),
                 errorMessage = null,
                 lastDeletionReport = null,
-                statusMessage = "Found ${matches.size} matching contacts."
+                statusMessage = "${matches.size} مخاطب منطبق پیدا شد."
             )
         }
     }
@@ -157,9 +161,9 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
                         filteredContacts = current.filteredContacts
                             .filter { it.rawContactId !in deletedIds },
                         selectedRawIds = current.selectedRawIds - deletedIds,
-                        statusMessage = "Deleted ${report.successCount} contacts" +
+                        statusMessage = "${report.successCount} مخاطب حذف شد" +
                             if (report.failureCount > 0) {
-                                ", ${report.failureCount} failed."
+                                " و حذف ${report.failureCount} مخاطب ناموفق بود."
                             } else {
                                 "."
                             }
@@ -169,14 +173,14 @@ class ContactsViewModel(application: Application) : AndroidViewModel(application
                 _state.update {
                     it.copy(
                         isDeleting = false,
-                        errorMessage = "Contacts permission is required to delete contacts."
+                        errorMessage = "برای حذف مخاطب‌ها، دسترسی مخاطب لازم است."
                     )
                 }
             } catch (e: Exception) {
                 _state.update {
                     it.copy(
                         isDeleting = false,
-                        errorMessage = "Deletion failed: ${e.message ?: "unknown error"}"
+                        errorMessage = "حذف ناموفق بود: ${e.message ?: "خطای نامشخص"}"
                     )
                 }
             }

@@ -13,7 +13,9 @@ data class ContactItem(
     val primaryPhone: String get() = phones.firstOrNull().orEmpty()
     val accountLabel: String
         get() = when {
-            accountType.isNullOrBlank() && accountName.isNullOrBlank() -> "Device"
+            accountType.isNullOrBlank() && accountName.isNullOrBlank() -> "حافظه گوشی"
+            accountType == "com.google" ->
+                if (accountName.isNullOrBlank()) "گوگل" else "گوگل: $accountName"
             accountName.isNullOrBlank() -> accountType.orEmpty()
             accountType.isNullOrBlank() -> accountName.orEmpty()
             else -> "$accountName ($accountType)"

@@ -3,6 +3,10 @@
 
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+    <!-- Only for the optional «جستجوی اینترنتی پیش‌شماره» button, which opens
+         a web search in the browser when the user taps it. Contact data and
+         generated numbers are never uploaded. -->
+    <uses-permission android:name="android.permission.INTERNET" />
 
     <application
         android:allowBackup="false"

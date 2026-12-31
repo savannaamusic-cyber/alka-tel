@@ -10,3 +10,9 @@ captures/
 *.apk
 *.aab
 .DS_Store
+
+# Signing keys — never commit
+*.p12
+*.keystore
+*.jks
+keystore.properties

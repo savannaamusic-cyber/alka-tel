@@ -9,7 +9,7 @@ on:
 
 jobs:
   build:
-    name: Build debug APK
+    name: Build signed release APK
     runs-on: ubuntu-latest
 
     steps:
@@ -29,13 +29,29 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
-      - name: Build debug APK
-        run: ./gradlew assembleDebug --stacktrace
+      - name: Decode release keystore
+        env:
+          ALKA_KEYSTORE_BASE64: ${{ secrets.ALKA_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$ALKA_KEYSTORE_BASE64" ]; then
+            echo "$ALKA_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/alka-release.p12"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/alka-release.p12" >> "$GITHUB_ENV"
+            echo "Release keystore decoded."
+          else
+            echo "::warning::ALKA_KEYSTORE_BASE64 secret is missing; building unsigned release APK."
+          fi
+
+      - name: Build release APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.ALKA_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ALKA_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ALKA_KEYSTORE_PASSWORD }}
+        run: ./gradlew assembleRelease --stacktrace
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: alka-tel-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: alka-tel-release-apk
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30
