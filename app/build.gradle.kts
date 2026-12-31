@@ -20,8 +20,8 @@ android {
         applicationId = "com.alkatel.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        versionName = "1.2.1"
     }
 
     signingConfigs {
@@ -32,6 +32,13 @@ android {
                 keyAlias = System.getenv("KEY_ALIAS")
                 keyPassword = System.getenv("KEY_PASSWORD")
                 storeType = "PKCS12"
+                // Explicit signature schemes (Google Play / Android):
+                // v1 (JAR) for older devices, v2/v3 for Android 7+/9+,
+                // v4 for incremental installs. All use the same upload key.
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
             }
         }
     }
@@ -47,6 +54,13 @@ android {
             )
             if (hasReleaseKeystore) {
                 signingConfig = signingConfigs.getByName("release")
+            } else if (System.getenv("CI") == "true") {
+                // Never produce an unsigned (or debug-signed) release in CI:
+                // Google Play requires the upload key signature.
+                throw GradleException(
+                    "Release signing keystore not provided in CI. " +
+                    "Set KEYSTORE_FILE/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD secrets."
+                )
             }
         }
     }
