@@ -3,12 +3,12 @@
     <background android:drawable="@drawable/ic_launcher_background" />
     <foreground>
         <inset
-            android:insetLeft="22%"
-            android:insetTop="10%"
-            android:insetRight="22%"
-            android:insetBottom="10%">
+            android:insetLeft="8%"
+            android:insetTop="8%"
+            android:insetRight="8%"
+            android:insetBottom="8%">
             <bitmap
-                android:src="@drawable/alka_logo"
+                android:src="@drawable/ic_launcher_foreground"
                 android:gravity="center" />
         </inset>
     </foreground>

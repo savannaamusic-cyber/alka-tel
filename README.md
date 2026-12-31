@@ -6,10 +6,11 @@ the device through the Android Contacts Provider API, lets you filter them
 by country code or keyword, preview and select matches, back them up, and
 only then delete — after explicit confirmation.
 
-**Version 1.1** — full Persian (فارسی) RTL interface with the bundled
-Vazirmatn font, ALKA pixel-art logo (splash, dashboard and launcher icon),
-country flags next to prefixes/numbers, a number generator, and signed
-release builds from GitHub Actions.
+**Version 1.2** — full Persian (فارسی) RTL interface with the bundled
+Vazirmatn font, a text-only **ALKA** gradient wordmark logo, a premium
+emerald redesign with smooth animated navigation (bottom bar, staggered
+cards, gradient buttons), country flags next to prefixes/numbers, a number
+generator, and signed release builds from GitHub Actions.
 
 ## Features
 
@@ -63,9 +64,15 @@ release builds from GitHub Actions.
 
 ### Design
 - Fully Persian RTL Material 3 interface with bundled Vazirmatn font.
-- Premium dark and light themes (system / light / dark, persisted).
-- Splash screen and dashboard with the ALKA logo, live stats, rounded cards.
-- Adaptive launcher icon built from the ALKA logo.
+- Premium emerald identity: deep-green gradients, glassy cards, generous
+  rounded corners, in both light (soft mint) and dark (green-black) themes
+  (system / light / dark, persisted).
+- Text-only **ALKA** gradient wordmark on the animated splash, dashboard
+  hero header and about card; adaptive launcher icon with the ALKA text on
+  a dark-green gradient.
+- Smooth motion: animated screen transitions, bottom navigation with
+  indicator pill, staggered card entrances, count-up stats, press-scale
+  gradient buttons, animated list items.
 
 ### Screens
 Splash · Dashboard · Number Generator · Country Code Filter · Keyword
@@ -140,7 +147,7 @@ Or open the project in Android Studio and run the `app` configuration.
 alka-tel/
 ├── .github/workflows/android-build.yml   # CI: signed release APK
 ├── app/
-│   ├── build.gradle.kts                  # signing from env, version 1.1
+│   ├── build.gradle.kts                  # signing from env, version 1.2
 │   └── src/main/
 │       ├── AndroidManifest.xml
 │       ├── java/com/alkatel/app/
@@ -155,7 +162,7 @@ alka-tel/
 │       │       ├── AlkaApp.kt            # all Compose screens (Persian)
 │       │       ├── ContactsViewModel.kt  # UI state + operations
 │       │       └── Theme.kt              # themes + Vazirmatn typography
-│       └── res/                          # logo, fonts, launcher icon
+│       └── res/                          # fonts, launcher icon
 ├── build.gradle.kts
 ├── settings.gradle.kts
 └── gradle/wrapper/                       # Gradle 8.9 wrapper
